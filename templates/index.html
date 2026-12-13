@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Model Card Evaluation Dashboard — Real Clinical Data</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <header class="navbar">
+        <div class="container nav-content">
+            <div>
+                <h1>Model Card Evaluation Dashboard</h1>
+                <p class="subtitle">Real-World Dataset Validation · Multi-Classifier Governance, ROC/PR Curves & Threshold Auditing</p>
+            </div>
+            <div class="nav-badges">
+                <span class="badge">{{ bundle.dataset.name }}</span>
+                <span class="badge secondary">N = {{ bundle.dataset.total_samples }} · {{ bundle.dataset.num_features }} Features</span>
+            </div>
+        </div>
+    </header>
+
+    <main class="container">
+        <!-- Model Selector Tabs + Export Action -->
+        <section class="toolbar">
+            <div class="model-tabs" id="model-tabs">
+                {% for key, card in bundle.models.items() %}
+                <button type="button" class="tab-btn {% if loop.first %}active{% endif %}" data-model="{{ key }}">
+                    {{ card.short_name }}
+                    <span class="tab-auc">AUC {{ "%.3f"|format(card.metrics_at_05.roc_auc) }}</span>
+                </button>
+                {% endfor %}
+            </div>
+            <button type="button" id="export-card-btn" class="export-btn">Export Model Card (JSON)</button>
+        </section>
+
+        <!-- Model Card Header & Governance Metadata -->
+        <section class="card governance-card">
+            <div class="gov-header">
+                <div>
+                    <div class="title-row">
+                        <h2 id="card-model-name">—</h2>
+                        <span id="card-model-family" class="pill-tag">—</span>
+                        <span id="card-model-version" class="pill-tag muted">—</span>
+                    </div>
+                    <p class="hint" id="card-hyperparams">—</p>
+                </div>
+                <div class="op-stats">
+                    <div class="stat-chip">
+                        <span class="stat-label">5-Fold CV AUC</span>
+                        <strong id="stat-cv-auc">—</strong>
+                    </div>
+                    <div class="stat-chip">
+                        <span class="stat-label">Train Time</span>
+                        <strong id="stat-train-time">—</strong>
+                    </div>
+                    <div class="stat-chip">
+                        <span class="stat-label">Test Inference</span>
+                        <strong id="stat-infer-time">—</strong>
+                    </div>
+                </div>
+            </div>
+
+            <div class="gov-grid">
+                <div class="gov-box">
+                    <h4>Intended Use & Clinical Context</h4>
+                    <p id="card-intended-use">—</p>
+                </div>
+                <div class="gov-box">
+                    <h4>Known Limitations</h4>
+                    <p id="card-limitations">—</p>
+                </div>
+                <div class="gov-box">
+                    <h4>Ethical & Deployment Considerations</h4>
+                    <p id="card-ethics">—</p>
+                </div>
+                <div class="gov-box">
+                    <h4>Dataset Composition ({{ bundle.dataset.source }})</h4>
+                    <p>
+                        Total: <strong>{{ bundle.dataset.total_samples }}</strong> biopsies
+                        ({{ bundle.dataset.train_samples }} train / {{ bundle.dataset.test_samples }} test).
+                        Class distribution: <strong>{{ bundle.dataset.class_balance.malignant_pct }}%</strong> Malignant
+                        vs. <strong>{{ bundle.dataset.class_balance.benign_pct }}%</strong> Benign.
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Interactive Threshold Simulator & Confusion Matrix -->
+        <section class="grid-two">
+            <div class="card">
+                <div class="card-header">
+                    <h3>Interactive Decision Threshold & Confusion Matrix</h3>
+                    <p class="hint">Simulate operating threshold trade-offs between false negatives and false positives</p>
+                </div>
+
+                <div class="threshold-control">
+                    <div class="thresh-top">
+                        <label for="threshold-slider">Classification Threshold: <strong id="threshold-display">0.50</strong></label>
+                        <div class="preset-mini">
+                            <button type="button" class="mini-btn" data-thresh="0.25">High-Recall (0.25)</button>
+                            <button type="button" class="mini-btn" data-thresh="0.50">Default (0.50)</button>
+                            <button type="button" class="mini-btn" data-thresh="0.75">High-Precision (0.75)</button>
+                        </div>
+                    </div>
+                    <input type="range" id="threshold-slider" min="0.05" max="0.95" step="0.01" value="0.50">
+                </div>
+
+                <div class="kpi-strip">
+                    <div class="kpi-box">
+                        <span class="kpi-name">Accuracy</span>
+                        <strong id="kpi-acc" class="kpi-val">—</strong>
+                    </div>
+                    <div class="kpi-box">
+                        <span class="kpi-name">Precision</span>
+                        <strong id="kpi-prec" class="kpi-val">—</strong>
+                    </div>
+                    <div class="kpi-box">
+                        <span class="kpi-name">Recall (Sensitivity)</span>
+                        <strong id="kpi-rec" class="kpi-val">—</strong>
+                    </div>
+                    <div class="kpi-box">
+                        <span class="kpi-name">F1-Score</span>
+                        <strong id="kpi-f1" class="kpi-val">—</strong>
+                    </div>
+                </div>
+
+                <div class="cm-wrapper">
+                    <table class="cm-table">
+                        <thead>
+                            <tr>
+                                <th>Actual \ Predicted</th>
+                                <th>Predicted Benign (0)</th>
+                                <th>Predicted Malignant (1)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <th>Actual Benign (0)</th>
+                                <td class="cm-cell good">
+                                    <span class="cm-num" id="cm-tn">—</span>
+                                    <span class="cm-tag">True Negative</span>
+                                </td>
+                                <td class="cm-cell warn">
+                                    <span class="cm-num" id="cm-fp">—</span>
+                                    <span class="cm-tag">False Positive</span>
+                                </td>
+                            </tr>
+                            <tr>
+                                <th>Actual Malignant (1)</th>
+                                <td class="cm-cell danger">
+                                    <span class="cm-num" id="cm-fn">—</span>
+                                    <span class="cm-tag">False Negative (Missed)</span>
+                                </td>
+                                <td class="cm-cell good">
+                                    <span class="cm-num" id="cm-tp">—</span>
+                                    <span class="cm-tag">True Positive</span>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <h3>Top Predictive Features & Slice Fairness Audit</h3>
+                    <p class="hint">Normalized feature importance and performance across tumor size quartiles</p>
+                </div>
+
+                <h4 class="sub-heading">Top 8 Diagnostic Features</h4>
+                <div id="feature-bars" class="feature-bars"></div>
+
+                <h4 class="sub-heading" style="margin-top: 1.25rem;">Subgroup Slice Evaluation (by Mean Cell Radius)</h4>
+                <div class="table-scroll">
+                    <table class="slice-table">
+                        <thead>
+                            <tr>
+                                <th>Tumor Size Slice</th>
+                                <th>Samples</th>
+                                <th>Malignant %</th>
+                                <th>Accuracy</th>
+                                <th>Recall</th>
+                                <th>Precision</th>
+                            </tr>
+                        </thead>
+                        <tbody id="slice-tbody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- Multi-Model Comparison Curves (ROC + Precision-Recall) -->
+        <section class="grid-two">
+            <div class="card">
+                <div class="card-header">
+                    <h3>ROC Curve Comparison (All Classifiers)</h3>
+                    <p class="hint">True Positive Rate vs. False Positive Rate across all thresholds</p>
+                </div>
+                <div class="canvas-box">
+                    <canvas id="roc-canvas" width="480" height="330"></canvas>
+                </div>
+                <div class="curve-legend" id="roc-legend"></div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <h3>Precision-Recall Curve Comparison</h3>
+                    <p class="hint">Trade-off between positive predictive value and sensitivity</p>
+                </div>
+                <div class="canvas-box">
+                    <canvas id="pr-canvas" width="480" height="330"></canvas>
+                </div>
+                <div class="curve-legend" id="pr-legend"></div>
+            </div>
+        </section>
+
+        <!-- Full Side-by-Side Leaderboard -->
+        <section class="card">
+            <div class="card-header">
+                <h3>Cross-Model Validation Benchmark (Threshold = 0.50)</h3>
+                <p class="hint">Side-by-side comparison of ranking, threshold, and probability error metrics</p>
+            </div>
+            <div class="table-scroll">
+                <table class="benchmark-table">
+                    <thead>
+                        <tr>
+                            <th>Classifier</th>
+                            <th>Accuracy</th>
+                            <th>Precision</th>
+                            <th>Recall</th>
+                            <th>F1-Score</th>
+                            <th>ROC-AUC</th>
+                            <th>PR-AUC</th>
+                            <th>Brier Score ↓</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for key, card in bundle.models.items() %}
+                        <tr data-row-model="{{ key }}">
+                            <td><strong>{{ card.name }}</strong></td>
+                            <td>{{ "%.4f"|format(card.metrics_at_05.accuracy) }}</td>
+                            <td>{{ "%.4f"|format(card.metrics_at_05.precision) }}</td>
+                            <td>{{ "%.4f"|format(card.metrics_at_05.recall) }}</td>
+                            <td>{{ "%.4f"|format(card.metrics_at_05.f1) }}</td>
+                            <td><strong>{{ "%.4f"|format(card.metrics_at_05.roc_auc) }}</strong></td>
+                            <td>{{ "%.4f"|format(card.metrics_at_05.pr_auc) }}</td>
+                            <td>{{ "%.4f"|format(card.metrics_at_05.brier_score) }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <footer class="footer">
+        <div class="container">
+            Evaluation Dashboard for Model Cards · Real UCI Breast Cancer Wisconsin Diagnostic Dataset
+        </div>
+    </footer>
+
+    <script>
+        window.MODEL_CARD_BUNDLE = {{ bundle | tojson }};
+    </script>
+    <script src="{{ url_for('static', filename='js/model_card.js') }}"></script>
+</body>
+</html>
